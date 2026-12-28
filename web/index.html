@@ -24,6 +24,8 @@
     .nav.active, .nav:hover { background:var(--panel2); border-color:var(--border); }
     .preset-del { padding:6px 8px; font-size:.8rem; color:var(--crit); border-color:transparent; background:none; }
     .preset-del:hover { border-color:var(--crit); background:rgba(239,68,68,.12); }
+    .dep-edit { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+    .mini-btn { padding:2px 7px; font-size:.76rem; border-radius:6px; }
     main { padding:20px; max-width:1120px; width:100%; margin:0 auto; display:grid; gap:14px; align-content:start; }
     .top { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center; }
     .tabs { display:flex; flex-wrap:wrap; gap:6px; }
@@ -231,9 +233,17 @@ let state = JSON.parse(localStorage.getItem(STORAGE) || 'null') || {
   tasks: cloneTasks(DEFAULT_PRESETS.development.tasks)
 };
 if (!state.customPresets) state.customPresets = {};
+let editingDepsId = null;
 let result = null;
-
-const esc = s => String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+function setTaskDeps(taskId, nextDeps) {
+  const t = state.tasks.find(x => x.id === taskId);
+  if (!t) return;
+  t.deps = [...new Set(nextDeps)].filter(d => d !== taskId);
+  editingDepsId = null;
+  save();
+  render();
+  runSchedule();
+}
 const save = () => localStorage.setItem(STORAGE, JSON.stringify(state));
 const toggleTheme = () => document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
 
@@ -405,11 +415,26 @@ function render() {
   simTask.innerHTML = state.tasks.map(t=>`<option value="${esc(t.id)}" ${t.id===cur?'selected':''}>${esc(t.id)} (${esc(t.name)})</option>`).join('');
   const tagList = ['all',...new Set(state.tasks.map(t=>t.tag))];
   tags.innerHTML = tagList.map(tg=>`<span class="chip ${state.tag===tg?'active':''}" onclick="state.tag='${tg}';save();render()">${tg}</span>`).join('');
-  depsIn.innerHTML = state.tasks.map(t=>`<label class="chip"><input type="checkbox" value="${esc(t.id)}"/> ${esc(t.id)}</label>`).join('');
+  const depCandidates = state.tasks.filter(t => t.id !== idIn.value.trim());
+depsIn.innerHTML = depCandidates.length
+  ? depCandidates.map(t => `<label class="chip"><input type="checkbox" value="${esc(t.id)}"/> ${esc(t.id)}</label>`).join('')
+  : '<span class="muted">First task — Independent (no dependencies yet)</span>';
   const search = (q.value||'').toLowerCase();
   const shown = state.tasks.filter(t=>(state.tag==='all'||t.tag===state.tag)&&(`${t.id} ${t.name} ${t.tag}`.toLowerCase().includes(search)));
   const crit = new Set(result?.criticalPath||[]), sched = new Map((result?.tasks||[]).map(t=>[t.id,t])), slack = computeSlack();
-  rows.innerHTML = shown.map(t=>`<tr><td><input type="checkbox" ${t.done?'checked':''} onchange="toggleDone('${esc(t.id)}')"/></td><td><strong>${esc(t.id)}</strong></td><td>${esc(t.name)}</td><td>${t.days}d</td><td>${esc(t.tag)}</td><td>${t.deps.join(', ')||'—'}</td><td>${slack.has(t.id)?slack.get(t.id)+'d':'—'}</td><td><button class="danger" onclick="delTask('${esc(t.id)}')">Delete</button></td></tr>`).join('');
+  rows.innerHTML = shown.map(t => {
+  const depCell = editingDepsId === t.id
+    ? `<div class="dep-edit" data-deps-for="${esc(t.id)}">
+         ${state.tasks.filter(x => x.id !== t.id).map(x =>
+           `<label class="chip"><input type="checkbox" value="${esc(x.id)}" ${t.deps.includes(x.id) ? 'checked' : ''}/> ${esc(x.id)}</label>`
+         ).join('')}
+         <button class="mini-btn primary" onclick="const box=this.closest('[data-deps-for]');setTaskDeps('${esc(t.id)}',[...box.querySelectorAll('input:checked')].map(i=>i.value))">Save</button>
+         <button class="mini-btn" onclick="editingDepsId=null;render()">Cancel</button>
+       </div>`
+    : `${t.deps.length ? `<strong>Dependent</strong>: ${esc(t.deps.join(', '))}` : '<span class="muted">Independent</span>'} <button class="mini-btn" onclick="editingDepsId='${esc(t.id)}';render()">Edit</button>`;
+
+  return `<tr><td><input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleDone('${esc(t.id)}')"/></td><td><strong>${esc(t.id)}</strong></td><td>${esc(t.name)}</td><td>${t.days}d</td><td>${esc(t.tag)}</td><td>${depCell}</td><td>${slack.get(t.id) ?? '—'}</td><td><button class="danger" onclick="delTask('${esc(t.id)}')">Delete</button></td></tr>`;
+}).join('');
   kpis.innerHTML = `<div class="kpi"><div class="muted">Duration</div><div class="v">${result?result.duration+'d':'—'}</div></div><div class="kpi"><div class="muted">Critical path</div><div class="v">${result?result.criticalPath.join(' → '):'—'}</div></div><div class="kpi"><div class="muted">Order</div><div class="v">${result?result.order.join(' → '):'—'}</div></div>`;
 
   const doneIds = new Set(state.tasks.filter(x => x.done).map(x => x.id));
