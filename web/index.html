@@ -314,7 +314,18 @@ async function runSchedule() {
     if (!res.ok) throw new Error('offline');
     const data = await res.json();
     if (!data.valid) { result=null; setMsg('err',data.error+(data.cycle?' Cycle: '+data.cycle.join(' -> '):'')); render(); return; }
-    result = data; setMsg('ok','Scheduled via Java backend.');
+  const localFallback = kahn(list);
+if (localFallback?.valid && Array.isArray(localFallback.tasks)) {
+  const byIdLocal = new Map(localFallback.tasks.map(t => [t.id, t]));
+  const baseTasks = Array.isArray(data.tasks) && data.tasks.length ? data.tasks : localFallback.tasks;
+  data.tasks = baseTasks.map(t => {
+    const fb = byIdLocal.get(t.id) || {};
+    return { ...fb, ...t, start: t.start ?? fb.start, finish: t.finish ?? fb.finish };
+  });
+  if (!Array.isArray(data.order) || !data.order.length) data.order = localFallback.order;
+  if (data.duration == null) data.duration = localFallback.duration;
+}
+result = data; setMsg('ok','Scheduled via Java backend.');
   } catch(_) {
     const local = kahn(list);
     if (!local.valid) { result=null; setMsg('err',local.error+(local.cycle?' Cycle: '+local.cycle.join(' -> '):'')); render(); return; }
