@@ -325,16 +325,17 @@ async function runSchedule() {
 
 function computeSlack() {
   const map = new Map();
-  if (!result?.valid) return map;
+  if (!result?.valid || !Array.isArray(result.tasks)) return map;
   const byId = new Map(state.tasks.map(t=>[t.id,t])), sched = new Map(result.tasks.map(t=>[t.id,t])), ls = new Map();
   const succ = new Map(state.tasks.map(t=>[t.id,[]]));
   state.tasks.forEach(t=>t.deps.forEach(d=>succ.get(d)?.push(t.id)));
-  [...result.order].reverse().forEach(id=>{
+  [...(result.order || [])].reverse().forEach(id=>{
     const nexts = succ.get(id)||[];
     const lf = nexts.length ? Math.min(...nexts.map(n=>ls.get(n)-byId.get(n).days)) : result.duration;
     ls.set(id,lf); map.set(id,Math.max(0,lf-sched.get(id).finish));
   });
   return map;
+}
 }
 
 function render() {
