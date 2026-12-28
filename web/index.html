@@ -246,7 +246,9 @@ function setTaskDeps(taskId, nextDeps) {
 }
 const save = () => localStorage.setItem(STORAGE, JSON.stringify(state));
 const toggleTheme = () => document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[m]));
 function allPresets() {
   return { ...DEFAULT_PRESETS, ...state.customPresets };
 }
