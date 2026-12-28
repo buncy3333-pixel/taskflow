@@ -131,7 +131,7 @@
 </div>
 
 <script>
-const STORAGE = 'taskflow_standalone_v3';
+const STORAGE = 'taskflow_standalone_v4';
 const DEFAULT_PRESETS = {
   release: {
     label: 'Software Release',
@@ -171,14 +171,64 @@ const DEFAULT_PRESETS = {
       {id:'B',name:'Notes',days:3,tag:'ui',deps:['A'],done:false},
       {id:'C',name:'Mock test',days:2,tag:'qa',deps:['B'],done:false}
     ]
+  },
+  development: {
+    label: 'Development',
+    builtin: true,
+    tasks: [
+      {id:'A',name:'Repo & Env Setup',days:2,tag:'core',deps:[],done:false},
+      {id:'B',name:'Backend API',days:4,tag:'backend',deps:['A'],done:false},
+      {id:'C',name:'Frontend UI',days:3,tag:'ui',deps:['A'],done:false},
+      {id:'D',name:'Integration Tests',days:2,tag:'qa',deps:['B','C'],done:false}
+    ]
   }
 };
 
+function cloneTasks(tasks) {
+  return structuredClone(Array.isArray(tasks) ? tasks : []);
+}
+
+function makePreset(label, tasks = [], builtin = false) {
+  const clean = tasks.length
+    ? tasks.map((t, i) => ({
+        id: String(t.id ?? String.fromCharCode(65 + i)),
+        name: String(t.name ?? `Task ${i + 1}`),
+        days: Math.max(0, Number(t.days) || 0),
+        tag: String(t.tag || 'core'),
+        deps: Array.isArray(t.deps) ? [...t.deps] : [],
+        done: Boolean(t.done)
+      }))
+    : [{ id: 'A', name: 'Task 1', days: 2, tag: 'core', deps: [], done: false }];
+  return { label, builtin, tasks: clean };
+}
+
+function addPresets(specs) {
+  for (const spec of specs) {
+    const key = spec.key || spec.label.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    const tasks = spec.tasks || (spec.steps || []).map((item, i) => {
+      const [name, days = 2, tag = 'core', deps] = Array.isArray(item)
+        ? item
+        : [item, 2, 'core', i === 0 ? [] : [String.fromCharCode(65 + i - 1)]];
+      return {
+        id: String.fromCharCode(65 + i),
+        name,
+        days,
+        tag,
+        deps: deps ?? (i === 0 ? [] : [String.fromCharCode(65 + i - 1)]),
+        done: false
+      };
+    });
+    state.customPresets[key] = makePreset(spec.label, tasks, false);
+  }
+  save();
+  renderPresets();
+}
+
 let state = JSON.parse(localStorage.getItem(STORAGE) || 'null') || {
   tag: 'all',
-  activePreset: 'release',
+  activePreset: 'development',
   customPresets: {},
-  tasks: structuredClone(DEFAULT_PRESETS.release.tasks)
+  tasks: cloneTasks(DEFAULT_PRESETS.development.tasks)
 };
 if (!state.customPresets) state.customPresets = {};
 let result = null;
@@ -204,21 +254,22 @@ function renderPresets() {
 function saveCurrentAsPreset() {
   const label = newPresetName.value.trim();
   if (!label) return setMsg('err', 'Enter a name for the new preset.');
-  if (!state.tasks.length) return setMsg('err', 'Add at least one task before saving a preset.');
   const key = 'custom_' + Date.now();
-  state.customPresets[key] = { label, builtin: false, tasks: structuredClone(state.tasks) };
+  state.customPresets[key] = makePreset(label, [], false);
   state.activePreset = key;
+  state.tasks = cloneTasks(state.customPresets[key].tasks);
   newPresetName.value = '';
   save();
-  renderPresets();
-  setMsg('ok', `Saved preset "${label}".`);
+  render();
+  runSchedule();
+  setMsg('ok', `Created fresh preset "${label}".`);
 }
 
 function deletePreset(key) {
   delete state.customPresets[key];
   if (state.activePreset === key) {
-    state.activePreset = 'release';
-    state.tasks = structuredClone(DEFAULT_PRESETS.release.tasks);
+    state.activePreset = 'development';
+    state.tasks = cloneTasks(DEFAULT_PRESETS.development.tasks);
   }
   save();
   render();
